@@ -89,6 +89,25 @@ function detectCJKLanguage (str: string) {
 
 let lastSelectedTrack: { language?: string, name?: string, number: string } | undefined
 
+const JAPANESE_LANGUAGE_CODES = ['jpn', 'ja', 'jp', 'jap']
+
+function isJapaneseTrack (meta: SubtitleTrack) {
+  return JAPANESE_LANGUAGE_CODES.includes((meta.language ?? '').toLowerCase())
+}
+
+// Dialogue: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text
+const dialogueRx = /^Dialogue:\s*[^,]*,([^,]*),([^,]*),(?:[^,]*,){6}(.*)$/gm
+
+function timestampToSeconds (ts: string) {
+  const [h, m, s] = ts.trim().split(':')
+  return Number(h) * 3600 + Number(m) * 60 + Number(s?.replace(',', '.'))
+}
+
+export function assTextToPlain (text: string) {
+  if (/\\p[1-9]/.test(text)) return '' // vector drawings aren't text
+  return text.replace(/\{[^}]*\}/g, '').replace(/\\N/gi, '\n').replace(/\\h/g, ' ').trim()
+}
+
 const stylesRx = /^Style:[^,]*/gm
 export default class Subtitles {
   video?: HTMLVideoElement
@@ -97,7 +116,11 @@ export default class Subtitles {
   fonts: string[]
   jassub: JASSUB | null = null
   current = writable<number | string>(-1)
+  // japanese track shown as the top line in dual subtitle mode, -1 when none found
+  dual = writable<number | string>(-1)
+  suppressRender = false
   set = get(settings)
+  _headerCues: Record<number | string, Array<{ start: number, end: number, text: string }>> = {}
 
   _tracks = writable<Record<number | string, { events: HashMap<{ text: string, time: number, duration: number, style?: string }, ASSEvent>, meta: SubtitleTrack, styles: Record<string | number, number> }>>({})
 
@@ -112,7 +135,14 @@ export default class Subtitles {
     })
 
     settings.subscribe(set => {
+      this.set = set
       this._applyStyleOverride(set.subtitleStyle)
+      const suppress = set.dualSubtitles === 'overlay'
+      if (suppress !== this.suppressRender) {
+        this.suppressRender = suppress
+        if (suppress) this._autoPickDualTrack()
+        this.selectCaptions(this.current.value)
+      }
     })
 
     const subFiles = otherFiles.filter(({ name }) => subRx.test(name))
@@ -205,6 +235,8 @@ export default class Subtitles {
       }
 
       await this.selectCaptions(tracks[0]![0])
+    }).then(() => {
+      this._autoPickDualTrack()
     }).catch(console.error)
 
     native.subtitles(this.selected.hash, this.selected.id, async (subtitle: { text: string, time: number, duration: number, style?: string }, trackNumber) => {
@@ -213,7 +245,7 @@ export default class Subtitles {
       if (events.has(subtitle)) return
       const event = this.constructSub(subtitle, meta.type !== 'ass', events.size, styles[subtitle.style ?? 'Default'] ?? 0)
       events.add(subtitle, event)
-      if (Number(this.current.value) === trackNumber) {
+      if (Number(this.current.value) === trackNumber && !this.suppressRender) {
         await this.jassub?.ready
         if (this.jassub?._destroyed) return
         this.jassub?.renderer.createEvent(event)
@@ -284,6 +316,46 @@ export default class Subtitles {
       await this.initSubtitleRenderer()
       await this.selectCaptions(trackNumber)
     }
+    this._autoPickDualTrack()
+  }
+
+  _autoPickDualTrack () {
+    if (this.set.dualSubtitles === 'off') return
+    if (this.dual.value !== -1 && this._tracks.value[this.dual.value]) return
+    const entries = Object.entries(this._tracks.value)
+    const japanese = entries.filter(([_, { meta }]) => isJapaneseTrack(meta))
+    if (!japanese.length) return
+    // prefer a track that isn't the one already selected for translation
+    const [id] = japanese.find(([id]) => id !== String(this.current.value)) ?? japanese[0]!
+    this.dual.set(id)
+  }
+
+  // active dialogue lines at a given time, as plain text. file-based tracks bake
+  // their dialogue into the header, embedded tracks stream events into the hashmap
+  dialogueAt (trackNumber: number | string, time: number): string[] {
+    const track = this._tracks.value[trackNumber]
+    if (!track) return []
+
+    if (!this._headerCues[trackNumber]) {
+      const cues: Array<{ start: number, end: number, text: string }> = []
+      for (const match of (track.meta.header ?? '').matchAll(dialogueRx)) {
+        const text = assTextToPlain(match[3]!)
+        if (text) cues.push({ start: timestampToSeconds(match[1]!), end: timestampToSeconds(match[2]!), text })
+      }
+      this._headerCues[trackNumber] = cues
+    }
+
+    const active: Array<{ start: number, text: string }> = []
+    for (const { start, end, text } of this._headerCues[trackNumber]) {
+      if (start <= time && time < end) active.push({ start, text })
+    }
+    for (const event of track.events) {
+      if (event.Start <= time && time < event.Start + event.Duration) {
+        const text = assTextToPlain(event.Text)
+        if (text) active.push({ start: event.Start, text })
+      }
+    }
+    return [...new Set(active.sort((a, b) => a.start - b.start).map(({ text }) => text))]
   }
 
   async initSubtitleRenderer () {
@@ -400,7 +472,8 @@ export default class Subtitles {
     if (!this.jassub) return
 
     await this.jassub.ready
-    if (trackNumber === -1) {
+    if (trackNumber === -1 || this.suppressRender) {
+      if (trackNumber !== -1 && this._tracks.value[trackNumber]) lastSelectedTrack = this._tracks.value[trackNumber].meta
       await this.jassub.renderer.setTrack(defaultHeader)
       return await this.jassub.resize()
     }

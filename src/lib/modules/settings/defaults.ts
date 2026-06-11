@@ -23,6 +23,7 @@ export default {
   maxConns: 80,
   subtitleRenderHeight: SUPPORTS.isMobile ? '720' : '0' as keyof typeof subtitleResolutions,
   subtitleLanguage: 'eng' as keyof typeof languageCodes,
+  dualSubtitles: 'off' as 'off' | 'overlay',
   audioLanguage: 'jpn' as keyof typeof languageCodes,
   enableDoH: false,
   hideToTray: false,

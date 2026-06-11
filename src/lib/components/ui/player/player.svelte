@@ -26,6 +26,7 @@
 
   import ProgressButton from '../button/progress-button.svelte'
 
+  import DualSubs from './DualSubs.svelte'
   import Animations, { playAnimation } from './animations.svelte'
   import { displays } from './castplayer.svelte'
   import Chapters, { findChapter, getChapterTitle, type Chapter } from './chapters'
@@ -864,6 +865,9 @@
       on:pointermove={() => resetMove()}
       on:contextmenu={openSettings}
     />
+  {/if}
+  {#if subtitles && $settings.dualSubtitles === 'overlay'}
+    <DualSubs {subtitles} {video} subtitleDelay={Number(subtitleDelay)} />
   {/if}
   {#if !isMiniplayer}
     <div class='absolute size-full flex items-center justify-center top-0 pointer-events-none'>

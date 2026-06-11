@@ -44,6 +44,7 @@
 
   $: tracks = subtitles?._tracks
   $: current = subtitles?.current
+  $: dual = subtitles?.dual
 
   export let open = false
 
@@ -172,6 +173,23 @@
                 <Tree.Item on:click={() => { subtitles.pickFile(); open = false }}>
                   <span>Add Subtitle File</span>
                 </Tree.Item>
+                {#if $settings.dualSubtitles !== 'off'}
+                  <Tree.Item id='dualsubs'>
+                    <span slot='trigger'>Japanese Track</span>
+                    <Tree.Sub>
+                      <Tree.Item active={Number($dual) === -1} on:click={() => { $dual = -1; open = false }}>
+                        <span>OFF</span>
+                      </Tree.Item>
+                      {#each Object.entries(normalizeSubs($tracks)) as [lang, _tracks] (lang)}
+                        {#each _tracks as { number, name }, i (i)}
+                          <Tree.Item active={Number(number) === Number($dual)} on:click={() => { $dual = number; open = false }}>
+                            <span class='capitalize'>{lang} {name}</span>
+                          </Tree.Item>
+                        {/each}
+                      {/each}
+                    </Tree.Sub>
+                  </Tree.Item>
+                {/if}
                 <div class='flex items-center relative scale-parent font-bold'>
                   <div class='shrink-0 absolute left-4 z-10 pointer-events-none text-sm leading-5'>Delay</div>
                   <Input type='number' inputmode='numeric' pattern='[0-9]*.?[0-9]*' step='0.1' bind:value={subtitleDelay} {id} class='w-full shrink-0 px-12 border-0 !ring-0 no-scale text-right hover:bg-accent hover:text-accent-foreground rounded-sm' />

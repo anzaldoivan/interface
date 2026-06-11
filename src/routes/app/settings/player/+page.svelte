@@ -10,6 +10,11 @@
   import { navigate } from '$lib/modules/navigate'
   import { settings, languageCodes, subtitleResolutions, SUPPORTS } from '$lib/modules/settings'
 
+  const dualSubtitleModes = {
+    off: 'Off',
+    overlay: 'Overlay'
+  } as const
+
   let prevSubStyle = $settings.subtitleStyle
   $: if (!$settings.subtitleStyle) {
     $settings.subtitleStyle = prevSubStyle
@@ -47,6 +52,10 @@
       </ToggleGroup.Item>
     </div>
   </ToggleGroup.Root>
+</SettingCard>
+
+<SettingCard title='Dual Subtitles' description={'Show two subtitle tracks at once for language learning: Japanese on top, your selected subtitle track below it. Japanese subtitles can come from an embedded track or a subtitle extension (e.g. Jimaku).\n\nOverlay mode renders both tracks as selectable text, which works with popup dictionaries like Yomitan, but skips fancy ASS typesetting.'}>
+  <SingleCombo bind:value={$settings.dualSubtitles} items={dualSubtitleModes} class='w-32 shrink-0 border-input border' />
 </SettingCard>
 
 <div class='font-weight-bold text-xl font-bold'>Language Settings</div>
